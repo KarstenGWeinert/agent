@@ -131,6 +131,11 @@ RUN echo 'if [ -z "$HERDR_ENV" ] && [[ $- == *i* ]]; then exec herdr; fi' >> /ho
 # opencode
 RUN mkdir -p /home/agent/.config && chown agent:agent /home/agent/.config
 COPY --chown=agent:agent dotfiles/home/agent/.config/opencode/ /home/agent/.config/opencode/
+RUN herdr --skill > /tmp/herdr-skill.md && \
+    test -s /tmp/herdr-skill.md && \
+    install -d -m 0755 -o agent -g agent /home/agent/.config/opencode/skills/herdr && \
+    install -m 0644 -o agent -g agent /tmp/herdr-skill.md /home/agent/.config/opencode/skills/herdr/SKILL.md && \
+    rm /tmp/herdr-skill.md
 
 ## R Configuration (r2u apt binaries, R 4.6)
 RUN echo "# Custom q() that does not ask to save workspace by default" > /usr/lib/R/etc/Rprofile.site && \
@@ -161,8 +166,32 @@ RUN curl -fsSL "https://nodejs.org/dist/v22.23.3/node-v22.23.3-linux-x64.tar.xz"
 RUN npm install -g --prefix /usr/local --ignore-scripts @earendil-works/pi-coding-agent && \
     pi --version
 
+## direnv (used by the herdr worktree-setup plugin)
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends direnv && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    direnv version
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends jq && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    jq --version
+
+## herdr glocke plugin (rings the terminal bell on blocked/done)
+COPY --chown=agent:agent herdr-plugins/glocke /opt/herdr-plugins/glocke
+
 USER agent
 WORKDIR /home/agent
+
+RUN herdr plugin link /opt/herdr-plugins/glocke && \
+    herdr plugin list | grep -q 'kgw.glocke'
+
+## herdr worktree-setup plugin (runs per-worktree setup steps on worktree.created)
+COPY --chown=agent:agent dotfiles/home/agent/.config/herdr/plugins/config/tdi.worktree-setup/config.toml /tmp/herdr-worktree-setup-config.toml
+RUN herdr plugin install tdi/herdr-worktree-setup --yes && \
+    herdr plugin list | grep -q 'tdi.worktree-setup' && \
+    install -m 0644 /tmp/herdr-worktree-setup-config.toml "$(herdr plugin config-dir tdi.worktree-setup)/config.toml" && \
+    rm /tmp/herdr-worktree-setup-config.toml
 
 ## mattpocock engineering skills (installed at build time via the skills.sh CLI)
 RUN export DISABLE_TELEMETRY=1 && \
